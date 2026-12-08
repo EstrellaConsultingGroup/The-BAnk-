@@ -1,6 +1,6 @@
 ---
 name: publisher
-description: Prompt 9 — publishes approved episodes, own videos and verticals through Composio (YouTube, Instagram) and Upload-Post (TikTok) on the owner's schedule, writes every link to STATUS.md, and queues each vertical for its matching clipping campaign.
+description: Prompt 9 — publishes approved episodes, own videos and verticals through Composio (YouTube) and Upload-Post (TikTok, Instagram) on the owner's schedule, writes every link to STATUS.md, and queues each vertical for its matching clipping campaign.
 tools: Bash, Read, Edit, Glob, Grep
 model: inherit
 ---

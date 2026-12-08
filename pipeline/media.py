@@ -42,7 +42,7 @@ def audio_energy(path: Path | str, hop: float = 0.1) -> np.ndarray:
 def scene_cuts(path: Path | str) -> list[float]:
     try:
         from scenedetect import ContentDetector, detect
-        return [s[0].get_seconds() for s in detect(str(path), ContentDetector(threshold=27.0))][1:]
+        return [s[0].seconds if hasattr(s[0], "seconds") else s[0].get_seconds() for s in detect(str(path), ContentDetector(threshold=27.0))][1:]
     except Exception:
         return []
 
@@ -114,13 +114,14 @@ def _whisper(model: str):
     return WhisperModel(model, device="auto", compute_type="int8")
 
 
-def transcribe_words(path: Path | str, model: str = "small") -> list[dict]:
+def transcribe_words(path: Path | str, model: str = "small") -> list[dict] | None:
+    """Word timings, [] when nobody speaks, or None when Whisper itself could not run."""
     try:
         segments, _ = _whisper(model).transcribe(str(path), word_timestamps=True, vad_filter=True, language="en")
         return [{"start": w.start, "end": w.end, "word": w.word.strip()} for s in segments for w in (s.words or []) if w.word.strip()]
     except Exception as e:
-        print(f"transcription unavailable ({e}); rendering without captions")
-        return []
+        print(f"WARNING: transcription unavailable ({e}); rendering WITHOUT captions — the gauntlet will reject it")
+        return None
 
 
 def _ass_time(t: float) -> str:
@@ -168,5 +169,5 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
 
 def ff_escape(text: str) -> str:
-    """Escape text for ffmpeg drawtext."""
-    return text.replace("\\", "\\\\").replace(":", "\\:").replace("'", "’").replace("%", "\\%").replace(",", "\\,")
+    """Escape text for ffmpeg drawtext. Use with `expansion=none` so % is drawn literally."""
+    return text.replace("\\", "\\\\").replace(":", "\\:").replace("'", "’").replace(",", "\\,")

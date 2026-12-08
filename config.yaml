@@ -87,13 +87,13 @@ apify:
 publish:
   routes:                    # which service posts to which platform
     youtube: composio
-    instagram: composio      # switch to upload_post if Composio's Instagram tool needs a public URL
+    instagram: upload_post   # Composio's Instagram tools need a public video URL, so post Reels via Upload-Post
     tiktok: upload_post
   composio_user_id: "default"
   composio_tools:            # verify with: python -m pipeline composio-tools youtube
     youtube_upload: "YOUTUBE_UPLOAD_VIDEO"
     youtube_thumbnail: "YOUTUBE_UPDATE_THUMBNAIL"
-    instagram_reel: "INSTAGRAM_CREATE_REEL"
+    instagram_reel: "INSTAGRAM_POST_IG_USER_MEDIA"   # only used if routes.instagram is composio
   youtube_privacy: public    # public | unlisted | private
   youtube_category_id: "20"  # Gaming
   schedule:                  # local times (24h). "publish due" only posts into an open slot.

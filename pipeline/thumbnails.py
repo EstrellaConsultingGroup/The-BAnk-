@@ -112,12 +112,26 @@ def draw_words(im: Image.Image, text: str, pos: str = "bottom", accent: str = "#
     return im
 
 
+def clean_video(pdir: Path) -> Path | None:
+    """A video to grab thumbnail frames from WITHOUT our burned-in labels/handles: the episode's first
+    source clip or the vertical's source file, falling back to the rendered video."""
+    files = []
+    if (pdir / "plan.json").exists():
+        files += [c.get("file") for c in json.loads((pdir / "plan.json").read_text()).get("clips", [])]
+    if (pdir / "manifest.json").exists():
+        files.append(json.loads((pdir / "manifest.json").read_text()).get("source_file"))
+    for f in files:
+        if f and Path(f).exists():
+            return Path(f)
+    return next(iter(pdir.glob("*.mp4")), None)
+
+
 def make(parent_id: str, prompts: list[str], texts: list[str], titles: list[str],
          provider: str | None = None, frame_times: list[float] | None = None) -> dict:
     provider = provider or cfg()["thumbnails"]["provider"]
     parent = ledger.get(parent_id)
     pdir = Path(parent["path"])
-    video = next(iter(pdir.glob("*.mp4")), None)
+    video = clean_video(pdir)
     d = OUT / "thumbnails" / parent_id
     d.mkdir(parents=True, exist_ok=True)
     cands = []
@@ -125,10 +139,11 @@ def make(parent_id: str, prompts: list[str], texts: list[str], titles: list[str]
     for i in range(n):
         prompt = prompts[i % len(prompts)] if prompts else ""
         text = texts[i % len(texts)] if texts else ""
+        used = provider
         if provider == "frame" or not prompt:
             if not video:
                 raise SystemExit("No video to take a frame from and no prompt given.")
-            base = gen_frame(video, (frame_times or [None])[i % len(frame_times or [None])])
+            base, used = gen_frame(video, (frame_times or [None])[i % len(frame_times or [None])]), "frame"
         elif provider == "gemini":
             base = gen_gemini(prompt)
         else:
@@ -137,7 +152,7 @@ def make(parent_id: str, prompts: list[str], texts: list[str], titles: list[str]
         p = d / f"thumb_{i + 1}.jpg"
         im.save(p, quality=90, optimize=True)
         im.resize((246, 138), Image.LANCZOS).save(d / f"thumb_{i + 1}_feed.jpg", quality=90)
-        cands.append({"file": p.name, "text": text, "prompt": prompt, "provider": provider})
+        cands.append({"file": p.name, "text": text, "prompt": prompt, "provider": used})
     manifest = {"id": f"{parent_id}-pack", "kind": "packaging", "parent": parent_id,
                 "thumbnails": cands, "titles": titles}
     (d / "manifest.json").write_text(json.dumps(manifest, indent=2))

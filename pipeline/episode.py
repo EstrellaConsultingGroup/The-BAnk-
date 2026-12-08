@@ -32,6 +32,10 @@ def plan(rows: list[dict], target_s: float | None = None) -> Path:
             break
         chosen.append(r)
         total += dur
+    if len(chosen) < cfg()["episode"]["min_clips"]:
+        print(f"WARNING: only {len(chosen)} usable clips (episode.min_clips is {cfg()['episode']['min_clips']})")
+    if total < 0.6 * target:
+        print(f"WARNING: about {total:.0f}s of clips for a {target:.0f}s target — the episode will run short")
     if len(chosen) >= 3:  # end strong
         chosen.append(chosen.pop(1))
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d")
@@ -59,9 +63,9 @@ def _segment(clip: dict, i: int, tmp: Path) -> Path:
     label = ff_escape(clip["label"].upper())
     handle = ff_escape(f"@{clip['streamer']}  ·  {clip['source']}")
     vf = (f"scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={e['fps']},"
-          f"drawtext=fontfile='{font}':text='{label}':fontsize=64:fontcolor=white:borderw=5:bordercolor=black:"
+          f"drawtext=fontfile='{font}':expansion=none:text='{label}':fontsize=64:fontcolor=white:borderw=5:bordercolor=black:"
           f"x=60:y=h-200:enable='lt(t,4)',"
-          f"drawtext=fontfile='{font}':text='{handle}':fontsize=34:fontcolor=white:box=1:boxcolor=black@0.6:"
+          f"drawtext=fontfile='{font}':expansion=none:text='{handle}':fontsize=34:fontcolor=white:box=1:boxcolor=black@0.6:"
           f"boxborderw=12:x=60:y=h-110")
     out = tmp / f"seg{i:02d}.mp4"
     inputs = ["-ss", f"{start:.2f}", "-to", f"{end:.2f}", "-i", clip["file"]]
@@ -76,8 +80,9 @@ def _segment(clip: dict, i: int, tmp: Path) -> Path:
 
 
 def render(plan_path: Path) -> dict:
-    p = json.loads(Path(plan_path).read_text())
-    d = Path(plan_path).parent
+    plan_path = Path(plan_path).resolve()
+    p = json.loads(plan_path.read_text())
+    d = plan_path.parent
     tmp = d / "tmp"
     tmp.mkdir(exist_ok=True)
     clips = [c for c in p["clips"] if c.get("file")]
@@ -94,7 +99,7 @@ def render(plan_path: Path) -> dict:
     lst.write_text("".join(f"file '{s.resolve()}'\n" for s in segs))
     final = d / "episode.mp4"
     run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(lst), "-c:v", "copy",
-         "-af", f"loudnorm=I={cfg()['episode']['loudness_lufs']}:TP=-1.5:LRA=11", "-c:a", "aac", "-b:a", "192k",
+         "-af", f"loudnorm=I={cfg()['episode']['loudness_lufs']}:TP=-1.5:LRA=11", "-c:a", "aac", "-ar", "48000", "-b:a", "192k",
          "-movflags", "+faststart", str(final)])
     for s in segs:
         s.unlink(missing_ok=True)

@@ -22,6 +22,7 @@ Answer NO if ANY of these fail:
 1. The very first frame (frame_00) already shows the payoff or the most exciting moment — not a calm setup.
 2. Facecam (if present) is on top and the gameplay below; nothing important is cropped out of either.
 3. Captions are big, readable, word-by-word, and NOT under the right-side buttons or the bottom ~20% of the screen.
+   If metadata.json says `captions` is "missing...", answer NO.
 4. The streamer's @handle is visible on screen and credited in the caption text.
 5. No story cutscene, ending, spoiler, exploit/glitch abuse, or mod menu is shown (see letterboxed flag too).
 6. Permission is `campaign` or `written`.
@@ -113,7 +114,7 @@ def pack(item_id: str) -> Path:
         spread = [dur * k / 13 for k in range(1, 13)]
         frames = extract_frames(video, dest / "frames", hook + spread, width=540 if kind == "vertical" else 960)
         contact_sheet(frames, dest / "contact_sheet.jpg", cols=6 if kind == "vertical" else 4)
-        keep = ("title", "label", "caption", "description", "duration_s", "permission", "letterboxed",
+        keep = ("title", "label", "caption", "description", "duration_s", "permission", "letterboxed", "captions",
                 "streamer", "source_url", "chapters", "transcript", "streamers")
         meta = {k: m[k] for k in keep if k in m}
         if kind == "episode":
@@ -153,13 +154,18 @@ def pack(item_id: str) -> Path:
 
 
 def parse_reply(text: str) -> dict:
-    """Parse the gauntlet agent's reply."""
-    verdict = re.search(r"VERDICT:\s*(YES|NO)", text, re.I)
-    thumb = re.search(r"WINNER_THUMB:\s*(\S+)", text)
-    title = re.search(r"WINNER_TITLE:\s*(.+)", text)
-    faults_block = text.split("FAULTS:", 1)[1] if "FAULTS:" in text else ""
-    faults = [f.strip("-• ").strip() for f in faults_block.splitlines() if f.strip().startswith(("-", "•"))]
-    faults = [f for f in faults if f and f.lower() != "none"]
+    """Parse the gauntlet agent's reply. Tolerates markdown bold/code and -, *, • or 1. bullets."""
+    plain = re.sub(r"[*`]", "", text)
+    verdict = re.search(r"VERDICT\s*[:\-–]\s*(YES|NO)\b", plain, re.I)
+    thumb = re.search(r"WINNER_THUMB\s*:\s*(\S+)", plain)
+    title = re.search(r"WINNER_TITLE\s*:\s*(.+)", plain)
+    m = re.search(r"FAULTS\s*:", text.replace("*", ""))
+    faults_block = text.replace("**", "")[m.end():] if m else ""
+    faults = [re.sub(r"[*`]", "", b.group(1)).strip() for b in
+              (re.match(r"\s*(?:[-•*]|\d+[.)])\s+(.+)", line) for line in faults_block.splitlines()) if b]
+    faults = [f for f in faults if f and f.lower().strip(".") != "none"]
+    if not verdict:
+        faults.append("gauntlet reply had no VERDICT line (counted as NO)")
     clean = lambda v: None if not v or v.group(1).strip() in ("-", "") else v.group(1).strip().strip('"')
     return {"passed": bool(verdict and verdict.group(1).upper() == "YES"), "faults": faults,
             "thumb": clean(thumb), "title": clean(title)}

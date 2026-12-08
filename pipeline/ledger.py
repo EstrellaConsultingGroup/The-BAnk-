@@ -17,6 +17,7 @@ from pathlib import Path
 from .config import RULES_MD, STATE, STATUS_MD, cfg
 
 ITEMS = STATE / "items.json"
+PACKAGED = ("episode", "own_video")  # need a passed `<id>-pack` (title + thumbnail) before posting
 AUTO_START, AUTO_END = "<!-- AUTO:START -->", "<!-- AUTO:END -->"
 
 
@@ -85,8 +86,9 @@ def approve(item_id: str) -> dict:
     return item
 
 
-def can_publish(item: dict) -> tuple[bool, str]:
+def can_publish(item: dict, item_id: str | None = None) -> tuple[bool, str]:
     gates = cfg()["gates"]
+    item_id = item_id or item.get("id")
     if gates["require_gauntlet_pass"] and not item.get("verdicts"):
         return False, "no gauntlet verdict"
     if gates["require_gauntlet_pass"] and item["verdicts"][-1]["verdict"] != "YES":
@@ -97,6 +99,11 @@ def can_publish(item: dict) -> tuple[bool, str]:
         return False, "not approved by owner"
     if item["status"] == "posted":
         return False, "already posted"
+    if gates["require_gauntlet_pass"] and item["kind"] in PACKAGED and item_id:
+        pack = load().get(f"{item_id}-pack")
+        if not pack or not pack.get("verdicts") or pack["verdicts"][-1]["verdict"] != "YES" \
+                or pack["status"] not in ("gauntlet_pass", "approved"):
+            return False, f"titles + thumbnail ({item_id}-pack) have not passed the gauntlet"
     return True, ""
 
 

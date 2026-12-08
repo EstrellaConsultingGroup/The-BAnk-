@@ -123,7 +123,7 @@ def cmd_verticals(a):
     for r in rows:
         try:
             m = vertical.render(r)
-            print(f"✓ {m['id']}  ({m['duration_s']}s, payoff at {m['payoff_s']}s{' · LETTERBOXED' if m['letterboxed'] else ''})")
+            print(f"✓ {m['id']}  ({m['duration_s']}s, payoff at {m['payoff_s']}s{' · LETTERBOXED' if m['letterboxed'] else ''}{'' if m['captions'] == 'ok' else ' · CAPTIONS ' + m['captions'].upper()})")
         except Exception as e:
             print(f"✗ {r['url']}: {e}")
 

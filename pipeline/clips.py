@@ -6,6 +6,7 @@ Added: a rights check against streamers.yaml and a ledger so the same clip is ne
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -26,8 +27,7 @@ FIELDS = ["rank", "source", "clip_id", "streamer", "title", "views", "hours", "v
 def twitch_helix(since: datetime) -> list[dict]:
     cid, csec = secret("TWITCH_CLIENT_ID", False), secret("TWITCH_CLIENT_SECRET", False)
     if not (cid and csec):
-        print("twitch: skipped (no TWITCH_CLIENT_ID/SECRET and no twitch_clips_actor)")
-        return []
+        return _skip("twitch", "no TWITCH_CLIENT_ID/SECRET and no twitch_clips_actor")
     tok = requests.post("https://id.twitch.tv/oauth2/token", timeout=30, params={
         "client_id": cid, "client_secret": csec, "grant_type": "client_credentials"}).json()["access_token"]
     h = {"Client-Id": cid, "Authorization": f"Bearer {tok}"}
@@ -98,6 +98,17 @@ def mark_used(urls: list[str]) -> None:
     USED.write_text(json.dumps(sorted(_used() | set(urls)), indent=1))
 
 
+def blocked_word(title: str, blocklist: list[str]) -> str | None:
+    """Whole-word match (plus plurals/-ed/-ing), so "trending" is not "ending" and "shack" is not "hack".
+    "no spoilers" / "without spoilers" do not count as a hit."""
+    t = " ".join(str(title).lower().split())
+    for w in blocklist:
+        pat = rf"(?<!\bno )(?<!\bwithout )\b{re.escape(w.lower())}(?:s|es|ed|d|ing)?\b"
+        if re.search(pat, t):
+            return w
+    return None
+
+
 def rank(clips: list[dict]) -> list[dict]:
     c = cfg()["clips"]
     now = datetime.now(timezone.utc)
@@ -110,8 +121,7 @@ def rank(clips: list[dict]) -> list[dict]:
         created = parse_time(cl["created"]) or now
         cl["hours"] = round(max((now - created).total_seconds() / 3600, 1.0), 1)
         cl["vph"] = round(cl["views"] / cl["hours"], 1)
-        title = f" {cl['title']} ".lower()
-        hit = next((w for w in c["blocklist"] if w in title), None)
+        hit = blocked_word(cl["title"], c["blocklist"])
         dur = float(cl["duration_s"] or 0)
         s = rights.get(str(cl["streamer"]).lower())
         cl["permission"] = (s or {}).get("permission", "none")
@@ -134,18 +144,29 @@ def rank(clips: list[dict]) -> list[dict]:
     return out
 
 
+def _skip(name: str, why: str) -> None:
+    print(f"{name}: skipped ({why})")
+    return None
+
+
 def run_daily() -> tuple[list[dict], Path]:
     c, a = cfg()["clips"], cfg()["apify"]
     since = datetime.now(timezone.utc) - timedelta(hours=c["lookback_hours"])
     pulled: list[dict] = []
     jobs = [
         ("twitch", lambda: twitch_apify(a["twitch_clips_actor"], since, c["per_source_limit"]) if a.get("twitch_clips_actor") else twitch_helix(since)),
-        ("kick", lambda: kick_apify(a["kick_clips_actor"], c["per_source_limit"]) if a.get("kick_clips_actor") else []),
+        ("kick", lambda: kick_apify(a["kick_clips_actor"], c["per_source_limit"]) if a.get("kick_clips_actor") else _skip("kick", "no kick_clips_actor in config.yaml")),
         ("tiktok", lambda: tiktok_apify(a["tiktok_actor"], c["per_source_limit"]) if a.get("tiktok_actor") else []),
     ]
     for name, job in jobs:
         try:
             got = job()
+            if got is None:
+                continue
+            fresh = [g for g in got if (parse_time(g.get("created")) or since) >= since]
+            if len(fresh) < len(got):
+                print(f"{name}: dropped {len(got) - len(fresh)} clips older than {c['lookback_hours']}h")
+            got = fresh
             print(f"{name}: {len(got)} clips")
             pulled += got
         except (Exception, SystemExit) as e:  # one source failing must not kill the day

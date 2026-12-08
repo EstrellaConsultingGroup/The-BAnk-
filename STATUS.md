@@ -8,7 +8,7 @@ pipeline; write notes outside it.
 - [ ] Tools installed (`./setup.sh`, then `python -m pipeline doctor`)
 - [ ] `.env` filled (see CONNECT.md)
 - [ ] Composio: YouTube connected
-- [ ] Composio: Instagram connected
+- [ ] Upload-Post: Instagram connected (Reels post through Upload-Post, see config publish.routes)
 - [ ] Composio: Apify connected (optional — the pipeline calls Apify directly with `APIFY_TOKEN`)
 - [ ] Upload-Post: TikTok connected, `UPLOAD_POST_USER` set
 - [ ] Composio tool slugs verified (`python -m pipeline composio-tools youtube --grep upload`)
