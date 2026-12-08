@@ -38,12 +38,16 @@ def layout_filter(W: int, H: int, facecam: dict | None) -> tuple[str, int]:
              f"[ga]crop={gw}:{H}:{gx}:0,scale={vw}:{bot_h}:force_original_aspect_ratio=increase,crop={vw}:{bot_h}[bot];"
              f"[top][bot]vstack=inputs=2,setsar=1[lay]")
         return g, top_h
-    fg_h = int(vw * 3 / 4) // 2 * 2  # 4:3 centre crop of the gameplay, zoomed for phones
+    # At most a 4:3 centre crop of the gameplay, zoomed for phones. Narrower sources (already vertical,
+    # e.g. TikTok clips) keep their own aspect ratio instead of being stretched to 4:3.
     gw = min(W, int(H * 4 / 3)) // 2 * 2
+    fg_w, fg_h = vw, int(vw * H / gw) // 2 * 2
+    if fg_h > vh:
+        fg_w, fg_h = int(vh * gw / H) // 2 * 2, vh
     g = (f"[0:v]split=2[bga][fga];"
          f"[bga]scale={vw}:{vh}:force_original_aspect_ratio=increase,crop={vw}:{vh},boxblur=24:2,eq=brightness=-0.12[bg];"
-         f"[fga]crop={gw}:{H}:{(W - gw) // 2}:0,scale={vw}:{fg_h}[fg];"
-         f"[bg][fg]overlay=0:(H-h)/2,setsar=1[lay]")
+         f"[fga]crop={gw}:{H}:{(W - gw) // 2}:0,scale={fg_w}:{fg_h},setsar=1[fg];"
+         f"[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1[lay]")
     return g, (vh - fg_h) // 2 - 40
 
 
@@ -86,7 +90,7 @@ def render(row: dict, label: str | None = None) -> dict:
     split = "" if len(segs) == 1 else f";[lay]split={len(segs)}" + "".join(f"[l{i}]" for i in range(len(segs)))
     graph = (lay + split + ";" + ";".join(parts) + ";" + "".join(labels) +
              f"concat=n={len(segs)}:v=1:a=1[cv][ca];"
-             f"[cv]drawtext=fontfile='{font}':text='{tag}':fontsize=40:fontcolor=white:"
+             f"[cv]drawtext=fontfile='{font}':expansion=none:text='{tag}':fontsize=40:fontcolor=white:"
              f"box=1:boxcolor=black@0.55:boxborderw=14:x=40:y={tag_y}[outv]")
     pass1 = tmp / "pass1.mp4"
     inputs = ["-i", str(src)]
@@ -98,6 +102,8 @@ def render(row: dict, label: str | None = None) -> dict:
 
     # ---- captions on the final timeline
     words = transcribe_words(pass1, v["whisper_model"])
+    captions = "ok" if words else ("no speech" if words is not None else "missing: Whisper could not run")
+    words = words or []
     final = d / "vertical.mp4"
     vf = "null"
     if words:
@@ -107,17 +113,17 @@ def render(row: dict, label: str | None = None) -> dict:
     run(["ffmpeg", "-v", "error", "-y", "-i", str(pass1), "-vf", vf,
          "-af", f"loudnorm=I={cfg()['episode']['loudness_lufs']}:TP=-1.5:LRA=11",
          "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p",
-         "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(final)])
+         "-c:a", "aac", "-ar", "48000", "-b:a", "192k", "-movflags", "+faststart", str(final)])
     pass1.unlink(missing_ok=True)
 
     label = label or hook_label(row["title"])
     camp = s.get("campaign") or {}
     manifest = {
-        "id": item_id, "kind": "vertical", "file": str(final), "source_url": row["url"], "source": row["source"],
+        "id": item_id, "kind": "vertical", "file": str(final), "source_file": str(src.resolve()), "source_url": row["url"], "source": row["source"],
         "streamer": handle, "streamer_url": row.get("streamer_url") or (s.get("links") or {}).get(row["source"], ""),
         "permission": s.get("permission", "none"), "payoff_s": payoff, "segments": segs,
         "letterboxed": letterboxed(src) if cfg()["clips"]["letterbox_check"] else None,
-        "label": label, "transcript": " ".join(w["word"] for w in words),
+        "label": label, "captions": captions, "transcript": " ".join(w["word"] for w in words),
         "caption": vertical_caption(label, handle, row, s),
         "campaign": camp, "duration_s": round(probe(final)["duration"], 2),
     }

@@ -87,3 +87,43 @@ def test_dashboard_whitelist():
     with pytest.raises(ValueError):
         dashboard.ACTIONS["gauntlet"]({"item": "x; rm -rf ~"})
     assert dashboard.ACTIONS["verticals"]({"top": 999}) == ["verticals", "--top", "20"]
+
+
+def test_blocklist_matches_whole_words_only():
+    bl = cfg_blocklist()
+    for ok_title in ["Trending GTA 6 moment", "Sending it off the pier", "Pending police chase",
+                     "Shack on the beach", "Heist (no spoilers)"]:
+        assert clips.blocked_word(ok_title, bl) is None, ok_title
+    for bad in ["The ENDING cutscene", "money glitches still work", "he's hacking", "SPOILERS ahead"]:
+        assert clips.blocked_word(bad, bl), bad
+
+
+def cfg_blocklist():
+    from pipeline.config import cfg
+    return cfg()["clips"]["blocklist"]
+
+
+def test_parse_time_numeric_strings():
+    from pipeline.util import parse_time
+    assert parse_time("1733600000") == parse_time(1733600000) is not None
+    assert parse_time("1733600000000") == parse_time(1733600000)
+
+
+def test_gauntlet_reply_formats():
+    assert gauntlet.parse_reply("**VERDICT:** YES\nFAULTS:\n- none")["passed"] is True
+    assert gauntlet.parse_reply("VERDICT: NO\n**FAULTS:**\n1. label missing\n2) slow")["faults"] == ["label missing", "slow"]
+    assert gauntlet.parse_reply("VERDICT: NO\nFAULTS:\n* label **missing**")["faults"] == ["label missing"]
+    r = gauntlet.parse_reply("looks fine to me")
+    assert r["passed"] is False and "no VERDICT" in r["faults"][0]
+
+
+def test_episode_needs_passed_packaging(temp_ledger):
+    ledger.register("ep", "episode", temp_ledger)
+    ledger.record_verdict("ep", True, [])
+    ledger.approve("ep")
+    assert "have not passed the gauntlet" in ledger.can_publish(ledger.get("ep"), "ep")[1]
+    ledger.register("ep-pack", "packaging", temp_ledger, parent="ep")
+    ledger.record_verdict("ep-pack", False, ["tiny text"])
+    assert ledger.can_publish(ledger.get("ep"), "ep")[0] is False
+    ledger.record_verdict("ep-pack", True, [])
+    assert ledger.can_publish(ledger.get("ep"), "ep") == (True, "")

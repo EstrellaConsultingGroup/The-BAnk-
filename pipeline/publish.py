@@ -65,7 +65,7 @@ def _post_upload_post(m: dict, platform: str) -> str:
 
 def publish_item(item_id: str, platforms: list[str] | None = None, dry_run: bool | None = None) -> dict:
     item = ledger.get(item_id)
-    ok, why = ledger.can_publish(item)
+    ok, why = ledger.can_publish(item, item_id)
     if not ok:
         raise SystemExit(f"Refusing to publish {item_id}: {why}.")
     dry = cfg()["gates"]["dry_run"] if dry_run is None else dry_run
@@ -132,7 +132,7 @@ def due(dry_run: bool | None = None) -> list[str]:
             h, mi = map(int, slot.split(":"))
             if key in used or now < now.replace(hour=h, minute=mi, second=0, microsecond=0):
                 continue
-            ready = sorted([(i, it) for i, it in items.items() if it["kind"] == kind and ledger.can_publish(it)[0]],
+            ready = sorted([(i, it) for i, it in items.items() if it["kind"] == kind and ledger.can_publish(it, i)[0]],
                            key=lambda kv: kv[1].get("approved_at") or kv[1]["created"])
             if not ready:
                 continue

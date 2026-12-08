@@ -13,7 +13,10 @@ def parse_time(v) -> datetime | None:
     if isinstance(v, (int, float)):
         ts = v / 1000 if v > 1e12 else v
         return datetime.fromtimestamp(ts, tz=timezone.utc)
-    s = str(v).strip().replace("Z", "+00:00")
+    s = str(v).strip()
+    if re.fullmatch(r"\d{9,13}(\.\d+)?", s):  # unix seconds or milliseconds as a string
+        return parse_time(float(s))
+    s = s.replace("Z", "+00:00")
     for fmt in (None, "%Y-%m-%d", "%Y-%m-%dT%H:%M:%S.%f%z"):
         try:
             dt = datetime.fromisoformat(s) if fmt is None else datetime.strptime(s, fmt)

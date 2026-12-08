@@ -10,7 +10,8 @@ if ! command -v ffmpeg >/dev/null; then
   else echo "Install ffmpeg manually: https://ffmpeg.org/download.html"; exit 1; fi
 fi
 
-python3 -m pip install -q --upgrade pip
+# Debian/Ubuntu's system pip can't upgrade itself; that must not stop the install.
+python3 -m pip install -q --upgrade pip 2>/dev/null || echo "(skipped pip self-upgrade)"
 python3 -m pip install -q -r requirements.txt
 
 # Bundle a bold font so thumbnails/labels look the same everywhere
@@ -23,4 +24,8 @@ fi
 [ -f assets/fonts/Inter-Black.otf ] || echo "Optional: put a heavy font at assets/fonts/Inter-Black.otf (https://rsms.me/inter/)"
 
 [ -f .env ] || { cp .env.example .env; echo "Created .env — fill it in (see CONNECT.md). Never paste keys into chat."; }
+# Fetch the Whisper model now so verticals never render without captions mid-run.
+python3 -c "from pipeline.config import cfg; from pipeline.media import _whisper; _whisper(cfg()['vertical']['whisper_model'])" \
+  && echo "✓ Whisper model ready" \
+  || echo "✗ Could not download the Whisper model (huggingface.co blocked?). Verticals will have no captions until it can."
 python3 -m pipeline doctor || true
